@@ -180,7 +180,8 @@ function RepoFlowCanvasInner({
   const [flowNodes, setFlowNodes] = useState<RepoFlowNode[]>([]);
   const [historyRenderSets, setHistoryRenderSets] =
     useState<HistoryRenderSets | null>(null);
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState < string | null > (null);
+  const [canvasMode, setCanvasMode] = useState(false);
   const [branchOverlaySize, setBranchOverlaySize] = useState({
     width: 0,
     height: 0,
