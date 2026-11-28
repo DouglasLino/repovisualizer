@@ -889,7 +889,7 @@ function RepoFlowCanvasInner({
             onNodeDragStop={persistCurrentNodePositions}
             onEdgeClick={(event, edge) => {
               event.stopPropagation();
-              setSelectedEdgeId(edge.id);
+              setss(edge.id);
             }}
             onNodeClick={selectNode}
             onPaneClick={clearSelectedEdge}
