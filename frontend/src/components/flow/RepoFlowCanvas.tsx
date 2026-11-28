@@ -319,7 +319,7 @@ function RepoFlowCanvasInner({
             connectionStyle: edgeData.connectionStyle,
             orientation: edgeData.orientation,
             taxiLaneIndex: edgeData.taxiLaneIndex,
-            editableAnchors: edgeData.editableAnchors,
+           editableAnchors: canvasMode ? true : edgeData.editableAnchors,
             exiting: edgeData.exiting,
             curveOffset: edit?.curveOffset ?? 0,
             onCurveChange: changeEdgeCurve,
@@ -331,7 +331,7 @@ function RepoFlowCanvasInner({
       edgesRef.current = stableEdges;
       return stableEdges;
     },
-    [baseElements.edges, edgeEdits],
+    [baseElements.edges, edgeEdits, canvasMode],
   );
 
   const displayEdges = useMemo(() => {
