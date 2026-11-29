@@ -224,6 +224,7 @@ function RepoFlowCanvasInner({
     return createDefaultBranchSettings();
   });
   const [settingsPanelOpen, setSettingsPanelOpen] = useState(false);
+    const [canvasMode, setCanvasMode] = useState(false);
   const commitsBeforeHistoryRef = useRef<string[]>([]);
   const shouldFitRef = useRef(false);
   const edgesRef = useRef<RepoFlowEdge[]>([]);
@@ -436,13 +437,13 @@ function RepoFlowCanvasInner({
             ? `target-${edit.targetSide}`
             : edge.targetHandle,
           data: {
-            graphType: edgeData.graphType,
+            graphType: edgeData.graphType, 
             branch: edgeData.branch,
             color: edgeData.color,
             connectionStyle: edgeData.connectionStyle,
             orientation: edgeData.orientation,
             taxiLaneIndex: edgeData.taxiLaneIndex,
-            editableAnchors: edgeData.editableAnchors,
+            editableAnchors: canvasMode ? true : edgeData.editableAnchors,
             exiting: edgeData.exiting,
             curveOffset: edit?.curveOffset ?? 0,
             onCurveChange: changeEdgeCurve,
@@ -454,7 +455,7 @@ function RepoFlowCanvasInner({
       edgesRef.current = stableEdges;
       return stableEdges;
     },
-    [baseElements.edges, edgeEdits],
+    [baseElements.edges, edgeEdits,canvasMode],
   );
 
   const displayEdges = useMemo(() => {
@@ -888,6 +889,16 @@ function RepoFlowCanvasInner({
             >
               {refreshing ? "Actualizando..." : "Actualizar"}
             </Button>
+                    <Button
+          type="button"
+          text={!canvasMode}
+          className="branch-trigger"
+          icon="pi pi-objects-column"
+          onClick={() => setCanvasMode((prev) => !prev)}
+        >
+          {canvasMode ? "Modo Canvas: ON" : "Modo Canvas"}
+        </Button>
+            
 
             <BranchSelector
               branches={allBranches}
