@@ -46,6 +46,11 @@ import type {
   RepoFlowNode,
 } from "./types";
 import { Button } from "primereact/button";
+import { BranchSettingsPanel } from "./BranchSettingsPanel";
+import {
+  createDefaultBranchSettings,
+  type BranchSettings
+} from "./layout/branchSettings";
 
 const nodeTypes: NodeTypes = {
   branch: BranchNode,
@@ -62,6 +67,8 @@ interface RepoFlowCanvasProps {
   onBranchesRequest?: (branches: string[]) => Promise<void>;
   onRefresh?: (branches: string[]) => void;
   refreshing?: boolean;
+  darkMode?: boolean;
+  onToggleDarkMode?: () => void;
 }
 
 type NodePositionMap = Record<string, XYPosition>;
@@ -130,7 +137,7 @@ function reuseStableNodes(nextNodes: RepoFlowNode[], previousNodes: RepoFlowNode
     if (previousNodes[index]?.id !== node.id) {
       changed = true;
     }
-  return previous;
+    return previous;
   });
 
   return changed ? stableNodes : previousNodes;
@@ -160,6 +167,8 @@ function RepoFlowCanvasInner({
   onBranchesRequest,
   onRefresh,
   refreshing = false,
+  darkMode = false,
+  onToggleDarkMode,
 }: RepoFlowCanvasProps) {
   const reactFlow = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -181,11 +190,40 @@ function RepoFlowCanvasInner({
   const [historyRenderSets, setHistoryRenderSets] =
     useState<HistoryRenderSets | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [canvasMode, setCanvasMode] = useState(false);
   const [branchOverlaySize, setBranchOverlaySize] = useState({
     width: 0,
     height: 0,
   });
+  const [branchSettings, setBranchSettings] = useState<BranchSettings>(() => {
+    try {
+      const saved = localStorage.getItem("repovisualizer-branch-settings");
+
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<BranchSettings>;
+        const defaults = createDefaultBranchSettings();
+
+        return {
+          mainBranches: Array.isArray(parsed.mainBranches)
+            ? parsed.mainBranches.filter(
+                (item): item is string =>
+                  typeof item === "string" && item.trim().length > 0,
+              )
+            : defaults.mainBranches,
+          groupSeparators: Array.isArray(parsed.groupSeparators)
+            ? parsed.groupSeparators.filter(
+                (item): item is string =>
+                  typeof item === "string" && item.length === 1,
+              )
+            : defaults.groupSeparators,
+        };
+      }
+    } catch {
+      // Si las preferencias guardadas no son válidas, usamos los valores predeterminados.
+    }
+
+    return createDefaultBranchSettings();
+  });
+  const [settingsPanelOpen, setSettingsPanelOpen] = useState(false);
   const commitsBeforeHistoryRef = useRef<string[]>([]);
   const shouldFitRef = useRef(false);
   const edgesRef = useRef<RepoFlowEdge[]>([]);
@@ -195,6 +233,13 @@ function RepoFlowCanvasInner({
     branch: string;
     lastPosition: XYPosition;
   } | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "repovisualizer-branch-settings",
+      JSON.stringify(branchSettings),
+    );
+  }, [branchSettings]);
 
   const EMPTY_BRANCHES: string[] = [];
 
@@ -242,7 +287,7 @@ function RepoFlowCanvasInner({
     });
 
     setExpandedCommitBranches(allBranches);
-  }, [allBranches, graph]);
+  }, [allBranches]);
 
   useEffect(() => {
     const overlay = branchOverlayRef.current;
@@ -256,149 +301,84 @@ function RepoFlowCanvasInner({
         height: overlay.offsetHeight,
       });
     };
-    const observer = new ResizeObserver(upd 
-                                        const baseElements = useMemo(() => {
-    if (!graph) {
-      return { nodes: [], edges: [] };
-    }
-    return buildFlowElements({
-      graph,
-      visibleBranches: branches,
-      expandedCommitBranches,
-      orientation,
-      connectionStyle,
-      edgeEdits: {},
-      onCurveChange: changeEdgeCurve,
-      onAnchorChange: changeEdgeAnchor,
-      visibleNodeIds: historyRenderSets?.nodeIds,
-      visibleEdgeIds: historyRenderSets?.edgeIds,
-      fadingNodeIds: historyRenderSets?.fadingNodeIds,
-      fadingEdgeIds: historyRenderSets?.fadingEdgeIds,
-      layoutNodeIds: historyMode ? null : undefined,
-    });
-  }, [
-    branches,
-    connectionStyle,
-    expandedCommitBranches,
-    graph,
-    historyRenderSets,
-    historyMode,
-    orientation,
-  ]);
+    const observer = new ResizeObserver(updateSize);
+    updateSize();
+    observer.observe(overlay);
+    return () => observer.disconnect();
+  }, [graph]);
 
-  useEffect(() => {
-    setFlowNodes((current) => reuseStableNodes(
-      baseElements.nodes.map((node) => ({
-        ...node,
-        position: nodePositions[node.id] ?? node.position,
-      })),
-      current,
-    ));
-  }, [baseElements.nodes, nodePositions]);
-
-  const nodes = flowNodes;
-
-  const edges = useMemo(
-    () => {
-      const nextEdges = baseElements.edges.map<RepoFlowEdge>((edge) => {
-        const edit = edgeEdits[edge.id];
-        const edgeData = edge.data as NonNullable<RepoFlowEdge["data"]>;
-
-        return {
-          ...edge,
-          sourceHandle: edit?.sourceSide
-            ? `source-${edit.sourceSide}`
-            : edge.sourceHandle,
-          targetHandle: edit?.targetSide
-            ? `target-${edit.targetSide}`
-            : edge.targetHandle,
-          data: {
-            graphType: edgeData.graphType,
-            branch: edgeData.branch,
-            color: edgeData.color,
-            connectionStyle: edgeData.connectionStyle,
-            orientation: edgeData.orientation,
-            taxiLaneIndex: edgeData.taxiLaneIndex,
-           editableAnchors: canvasMode ? true : edgeData.editableAnchors,
-            exiting: edgeData.exiting,
-            curveOffset: edit?.curveOffset ?? 0,
-            onCurveChange: changeEdgeCurve,
-            onAnchorChange: changeEdgeAnchor,
-          },
-        };
-      });
-      const stableEdges = reuseStableEdges(nextEdges, edgesRef.current);
-      edgesRef.current = stableEdges;
-      return stableEdges;
-    },
-    [baseElements.edges, edgeEdits, canvasMode],
+  const branches = useMemo(
+    () =>
+      selectedBranches.length
+        ? selectedBranches
+        : initialVisibleBranches(allBranches),
+    [allBranches, selectedBranches],
   );
-
-  const displayEdges = useMemo(() => {
-    const nextEdges = edges.map((edge) => ({
-      ...edge,
-      selected: edge.id === selectedEdgeId,
-    }));
-    const stableEdges = reuseStableEdges(nextEdges, displayEdgesRef.current);
-    displayEdgesRef.current = stableEdges;
-    return stableEdges;
-  }, [edges, selectedEdgeId]);
-
-  useEffect(() => {
-    if (historyMode) {
-      return;
+  const historyEvents = useMemo(() => buildHistoryEvents(graph, branches), [branches, graph]);
+  const historySets = useMemo(() => {
+    if (!graph || !historyMode) {
+      return null;
     }
-    shouldFitRef.current = true;
-  }, [branches, expandedCommitBranches, orientation, canvasMode]);
+    return visibleHistorySets(graph, historyEvents, historyStep, branches);
+  }, [branches, graph, historyEvents, historyMode, historyStep]);
 
   useEffect(() => {
-    if (!shouldFitRef.current || nodes.length === 0) {
+    if (!historyMode || !historySets) {
+      setHistoryRenderSets(null);
       return;
     }
 
-    shouldFitRef.current = false;
-    window.requestAnimationFrame(() => {
-      fitGraphToContent();
+    setHistoryRenderSets((current) => {
+      if (!current) {
+        return {
+          nodeIds: historySets.nodeIds,
+          edgeIds: historySets.edgeIds,
+          fadingNodeIds: new Set(),
+          fadingEdgeIds: new Set(),
+        };
+      }
+
+      const removedNodeIds = new Set(
+        [...current.nodeIds].filter(
+          (nodeId) => !historySets.nodeIds.has(nodeId),
+        ),
+      );
+      const removedEdgeIds = new Set(
+        [...current.edgeIds].filter(
+          (edgeId) => !historySets.edgeIds.has(edgeId),
+        ),
+      );
+
+      if (removedNodeIds.size === 0 && removedEdgeIds.size === 0) {
+        return {
+          nodeIds: historySets.nodeIds,
+          edgeIds: historySets.edgeIds,
+          fadingNodeIds: new Set(),
+          fadingEdgeIds: new Set(),
+        };
+      }
+
+      return {
+        nodeIds: new Set([...historySets.nodeIds, ...removedNodeIds]),
+        edgeIds: new Set([...historySets.edgeIds, ...removedEdgeIds]),
+        fadingNodeIds: removedNodeIds,
+        fadingEdgeIds: removedEdgeIds,
+      };
     });
-  }, [connectionStyle, edges, nodes, reactFlow]);
 
-  function taxiBusY(
-    sourceY: number,
-    targetY: number,
-    laneIndex = 0,
-    curveOffset = 0,
-  ): number {
-    const laneHeight = 54 + laneIndex * 28;
+    const timeout = window.setTimeout(() => {
+      setHistoryRenderSets({
+        nodeIds: historySets.nodeIds,
+        edgeIds: historySets.edgeIds,
+        fadingNodeIds: new Set(),
+        fadingEdgeIds: new Set(),
+      });
+    }, 260);
 
-    return Math.min(sourceY, targetY) - laneHeight + curveOffset;
-  }
+    return () => window.clearTimeout(timeout);
+  }, [historyMode, historySets]);
 
-  function nodeSize(node: RepoFlowNode) {
-    return node.type === "branch"
-      ? { width: branchNodeWidth, height: branchNodeHeight }
-      : { width: commitNodeWidth, height: commitNodeHeight };
-  }
-
-  function handleSide(handleId: string | null | undefined): EdgeAnchorSide {
-    const parts = handleId?.split("-");
-    return (parts?.[parts.length - 1] as EdgeAnchorSide | undefined) ?? "top";
-  }
-
-  function handlePoint(
-    node: RepoFlowNode,
-    handleId: string | null | undefined,
-  ) {
-    const side = handleSide(handleId);
-    const size = nodeSize(node);
-    const centerX = node.position.x + size.width / 2;
-    const centerY =
-      node.position.y +
-      (node.type === "commit" ? commitNodeSize / 2 : size.height / 2);
-
-    if (side === "top") {
-      return { x: centerX, y: node.position.y };
-    }
-    const baseElements = useMemo(() => {
+  const baseElements = useMemo(() => {
     if (!graph) {
       return { nodes: [], edges: [] };
     }
@@ -408,6 +388,7 @@ function RepoFlowCanvasInner({
       expandedCommitBranches,
       orientation,
       connectionStyle,
+      branchSettings,
       edgeEdits: {},
       onCurveChange: changeEdgeCurve,
       onAnchorChange: changeEdgeAnchor,
@@ -419,6 +400,7 @@ function RepoFlowCanvasInner({
     });
   }, [
     branches,
+    branchSettings,
     connectionStyle,
     expandedCommitBranches,
     graph,
@@ -490,7 +472,7 @@ function RepoFlowCanvasInner({
       return;
     }
     shouldFitRef.current = true;
-  }, [branches, expandedCommitBranches, orientation, canvasMode]);
+  }, [branches, expandedCommitBranches, orientation]);
 
   useEffect(() => {
     if (!shouldFitRef.current || nodes.length === 0) {
@@ -539,7 +521,186 @@ function RepoFlowCanvasInner({
     if (side === "top") {
       return { x: centerX, y: node.position.y };
     }
-    function changeEdgeCurve(edgeId: string, curveOffset: number) {
+    if (side === "bottom") {
+      return {
+        x: centerX,
+        y:
+          node.position.y +
+          (node.type === "commit" ? commitNodeSize : size.height),
+      };
+    }
+    if (side === "left") {
+      return { x: node.position.x, y: centerY };
+    }
+    return { x: node.position.x + size.width, y: centerY };
+  }
+
+  function contentBounds(): FitBounds | null {
+    if (nodes.length === 0) {
+      return null;
+    }
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const nodeMap = new Map(nodes.map((node) => [node.id, node]));
+
+    function includePoint(point: XYPosition) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
+    }
+
+    nodes.forEach((node) => {
+      const size = nodeSize(node);
+      includePoint(node.position);
+      includePoint({
+        x: node.position.x + size.width,
+        y: node.position.y + size.height,
+      });
+    });
+
+    if (connectionStyle === "taxi") {
+      edges.forEach((edge) => {
+        const sourceNode = nodeMap.get(edge.source);
+        const targetNode = nodeMap.get(edge.target);
+        if (!sourceNode || !targetNode) {
+          return;
+        }
+
+        const source = handlePoint(sourceNode, edge.sourceHandle);
+        const target = handlePoint(targetNode, edge.targetHandle);
+        includePoint(source);
+        includePoint(target);
+
+        if (
+          handleSide(edge.sourceHandle) === "top" &&
+          handleSide(edge.targetHandle) === "top"
+        ) {
+          const busY = taxiBusY(
+            source.y,
+            target.y,
+            edge.data?.taxiLaneIndex ?? 0,
+            edge.data?.curveOffset ?? 0,
+          );
+          includePoint({ x: source.x, y: busY });
+          includePoint({ x: target.x, y: busY });
+        }
+      });
+    }
+
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX,
+      height: maxY - minY,
+    };
+  }
+
+  function fitGraphToContent() {
+    const bounds = connectionStyle === "taxi" ? contentBounds() : null;
+    if (bounds) {
+      reactFlow.fitBounds(bounds, { duration: 650, padding: 0.14 });
+      return;
+    }
+
+    reactFlow.fitView({ duration: 650, padding: 0.18 });
+  }
+
+  useEffect(() => {
+    if (!historyMode) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        exitHistoryMode();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [historyMode]);
+
+  function fitGraph() {
+    fitGraphToContent();
+  }
+
+  function exportDiagram() {
+    if (!graph) {
+      return;
+    }
+
+    exportDiagramImage(graph, nodes, edges);
+  }
+
+  function changeZoom(direction: 1 | -1) {
+    const currentZoom = reactFlow.getZoom();
+    const nextZoom = Math.max(
+      0.2,
+      Math.min(2.2, currentZoom + direction * 0.1),
+    );
+    reactFlow.zoomTo(nextZoom, { duration: 220 });
+  }
+
+  function toggleHistoryMode() {
+    if (!historyMode) {
+      commitsBeforeHistoryRef.current = expandedCommitBranches;
+      setExpandedCommitBranches(allBranches);
+      setHistoryStep(historyEvents.length);
+      setHistoryMode(true);
+      shouldFitRef.current = true;
+      return;
+    }
+
+    exitHistoryMode();
+  }
+
+  function exitHistoryMode() {
+    setExpandedCommitBranches(commitsBeforeHistoryRef.current);
+    setHistoryMode(false);
+    shouldFitRef.current = true;
+  }
+
+  function changeHistoryStep(direction: -1 | 1) {
+    setHistoryStep((current) =>
+      Math.max(0, Math.min(historyEvents.length, current + direction)),
+    );
+  }
+
+  function changeBranchSelection(nextBranches: string[]) {
+    const addedBranches = nextBranches.filter((branch) => !branches.includes(branch));
+    setSelectedBranches(nextBranches);
+    shouldFitRef.current = true;
+
+    if (addedBranches.length > 0) {
+      void onBranchesRequest?.(addedBranches);
+    }
+  }
+
+  function changeOrientation() {
+    setNodePositions({});
+    setOrientation((current) =>
+      current === "vertical" ? "horizontal" : "vertical",
+    );
+    shouldFitRef.current = true;
+  }
+
+  function changeConnectionStyle(style: ConnectionStyle) {
+    setConnectionStyle(style);
+    shouldFitRef.current = true;
+  }
+
+  function saveBranchSettings(nextSettings: BranchSettings) {
+    setBranchSettings(nextSettings);
+    setSettingsPanelOpen(false);
+    setNodePositions({});
+    shouldFitRef.current = true;
+  }
+
+  function changeEdgeCurve(edgeId: string, curveOffset: number) {
     const nextOffset = Math.round(curveOffset);
 
     setEdgeEdits((current) => {
@@ -696,21 +857,8 @@ function RepoFlowCanvasInner({
     );
   }
 
-  const canvasModeShellStyle: CSSProperties = canvasMode
-    ? {
-        position: "fixed",
-        inset: 0,
-        zIndex: 1000,
-        width: "100vw",
-        height: "100vh",
-        background: "var(--surface-ground, #ffffff)",
-        display: "flex",
-        flexDirection: "column",
-      }
-    : {};
-
-return (
-  <>
+  return (
+    <>
       {historyMode ? (
         <button
           type="button"
@@ -720,87 +868,46 @@ return (
         />
       ) : null}
       <section
-        className={`graph-shell${historyMode ? " graph-shell-history" : ""}${draggingNode ? " graph-shell-dragging" : ""}${canvasMode ? " graph-shell-canvas-mode" : ""}`}
+        className={`graph-shell${historyMode ? " graph-shell-history" : ""}${draggingNode ? " graph-shell-dragging" : ""}`}
         style={
           {
             "--branch-overlay-width": `${branchOverlaySize.width}px`,
             "--branch-overlay-height": `${branchOverlaySize.height}px`,
-            ...canvasModeShellStyle,
           } as CSSProperties
         }
       >
-        {!canvasMode && (
-          <>
-            <div className="graph-branch-overlay" ref={branchOverlayRef}>
-              <div className="graph-branch-actions">
-                <Button
-                  type="button"
-                  text
-                  className="branch-trigger branch-refresh-trigger"
-                  icon={`pi pi-refresh${refreshing ? " pi-spin" : ""}`}
-                  onClick={() => onRefresh?.(branches)}
-                  disabled={refreshing}
-                >
-                  {refreshing ? "Actualizando..." : "Actualizar"}
-                </Button>
-
-                <BranchSelector
-                  branches={allBranches}
-                  selectedBranches={branches}
-                  branchColor={(branch) => colorForBranch(branch, allBranches, graph.provider)}
-                  onSelectionChange={changeBranchSelection}
-                />
-              </div>
-            </div>
-
-            <div className="graph-toolbar">
-              <div className="graph-summary">
-                <strong>{graph.repository}</strong>
-                <span>
-                  {nodes.length} nodos · {edges.length} relaciones
-                </span>
-              </div>
-            </div>
-          </>
-        )}
-
-        <div
-          className="graph-workspace repo-flow-workspace"
-          style={canvasMode ? { flex: 1, height: "100%" } : undefined}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: "14px",
-              right: "14px",
-              zIndex: 20,
-              display: "flex",
-              gap: "8px",
-            }}
-          >
-            {canvasMode && (
-              <Button
-                type="button"
-                size="small"
-                severity="secondary"
-                icon="pi pi-refresh"
-                label="Reordenar"
-                onClick={() => {
-                  setNodePositions({});
-                  shouldFitRef.current = true;
-                }}
-              />
-            )}
+        <div className="graph-branch-overlay" ref={branchOverlayRef}>
+          <div className="graph-branch-actions">
             <Button
               type="button"
-              size="small"
-              severity={canvasMode ? "warning" : "info"}
-              icon={canvasMode ? "pi pi-window-minimize" : "pi pi-expand"}
-              label={canvasMode ? "Salir de Modo Canvas" : "Modo Canvas"}
-              onClick={() => setCanvasMode((prev) => !prev)}
+              text
+              className="branch-trigger branch-refresh-trigger"
+              icon={`pi pi-refresh${refreshing ? " pi-spin" : ""}`}
+              onClick={() => onRefresh?.(branches)}
+              disabled={refreshing}
+            >
+              {refreshing ? "Actualizando..." : "Actualizar"}
+            </Button>
+
+            <BranchSelector
+              branches={allBranches}
+              selectedBranches={branches}
+              branchColor={(branch) => colorForBranch(branch, allBranches, graph.provider)}
+              onSelectionChange={changeBranchSelection}
             />
           </div>
+        </div>
 
+        <div className="graph-toolbar">
+          <div className="graph-summary">
+            <strong>{graph.repository}</strong>
+            <span>
+              {nodes.length} nodos · {edges.length} relaciones
+            </span>
+          </div>
+        </div>
+
+        <div className="graph-workspace repo-flow-workspace">
           <UtilityMenu
             horizontalLayout={orientation === "vertical"}
             commitsExpanded={allBranches.every((branch) =>
@@ -808,6 +915,8 @@ return (
             )}
             historyMode={historyMode}
             connectionStyle={connectionStyle}
+            darkMode={darkMode}
+            onToggleDarkMode={onToggleDarkMode}
             onToggleLayout={changeOrientation}
             onToggleCommits={() =>
               setExpandedCommitBranches((current) =>
@@ -819,6 +928,7 @@ return (
             onToggleHistory={toggleHistoryMode}
             onExportDiagram={exportDiagram}
             onConnectionStyleChange={changeConnectionStyle}
+            onOpenSettings={() => setSettingsPanelOpen(true)}
           />
           <ReactFlow
             nodes={nodes}
@@ -858,7 +968,7 @@ return (
               onNext={() => changeHistoryStep(1)}
             />
           ) : null}
-          {!canvasMode && <GraphLegend />}
+          <GraphLegend />
           <ZoomControls
             zoomPercent={Math.round(zoomLevel * 100)}
             canZoomIn={zoomLevel < 2.2}
@@ -869,6 +979,13 @@ return (
           />
         </div>
       </section>
+      {settingsPanelOpen ? (
+        <BranchSettingsPanel
+          settings={branchSettings}
+          onSave={saveBranchSettings}
+          onClose={() => setSettingsPanelOpen(false)}
+        />
+      ) : null}
     </>
   );
 }
@@ -880,6 +997,3 @@ export function RepoFlowCanvas(props: RepoFlowCanvasProps) {
     </ReactFlowProvider>
   );
 }
-          
-                                        
-  
