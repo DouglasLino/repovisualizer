@@ -9,6 +9,7 @@ interface UtilityMenuProps {
   historyMode: boolean;
   connectionStyle: ConnectionStyle;
   darkMode?: boolean;
+  canvasMode?: boolean;
   onToggleLayout: () => void;
   onToggleCommits: () => void;
   onToggleHistory: () => void;
@@ -16,6 +17,7 @@ interface UtilityMenuProps {
   onConnectionStyleChange: (style: ConnectionStyle) => void;
   onOpenSettings?: () => void;
   onToggleDarkMode?: () => void;
+  onToggleCanvasMode?: () => void;
 }
 
 const connectionOptions: Array<{
@@ -34,13 +36,15 @@ export function UtilityMenu({
   historyMode,
   connectionStyle,
   darkMode = false,
+  canvasMode = false,
   onToggleLayout,
   onToggleCommits,
   onToggleHistory,
   onExportDiagram,
   onConnectionStyleChange,
   onOpenSettings,
-  onToggleDarkMode
+  onToggleDarkMode,
+  onToggleCanvasMode
 }: UtilityMenuProps) {
   const [orientationAnimating, setOrientationAnimating] = useState(false);
   const [orientationHoverEnabled, setOrientationHoverEnabled] = useState(true);
@@ -241,6 +245,25 @@ export function UtilityMenu({
           />
           <span id="utility-dark-mode-tooltip" className="utility-tooltip" role="tooltip">
             {darkMode ? "Activar modo claro" : "Activar modo oscuro"}
+          </span>
+        </div>
+      ) : null}
+
+      {onToggleCanvasMode ? (
+        <div className="utility-item">
+          <Button
+            type="button"
+            icon="pi pi-pencil"
+            className={`utility-button${canvasMode ? " utility-button-active" : ""}`}
+            rounded
+            text
+            aria-label={canvasMode ? "Desactivar modo Canvas" : "Activar modo Canvas"}
+            aria-describedby="utility-canvas-mode-tooltip"
+            aria-pressed={canvasMode}
+            onClick={onToggleCanvasMode}
+          />
+          <span id="utility-canvas-mode-tooltip" className="utility-tooltip" role="tooltip">
+            {canvasMode ? "Desactivar modo Canvas" : "Activar modo Canvas"}
           </span>
         </div>
       ) : null}

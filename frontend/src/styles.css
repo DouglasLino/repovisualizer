@@ -233,7 +233,7 @@ h1 {
   animation: history-backdrop-in 220ms ease;
 }
 
-.graph-shell-history {
+.graph-shell-focus {
   z-index: 10;
   border-color: var(--accent-color);
   box-shadow:
@@ -508,6 +508,32 @@ h1 {
   display: block;
 }
 
+.repo-flow-label-input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 5px;
+  color: #0f172a;
+  border: 1px solid #fbbf24;
+  border-radius: 4px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.96);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+
+.repo-flow-commit-input {
+  width: calc(100% - 8px);
+  padding: 1px;
+  font-size: 10px;
+}
+
+.repo-flow-commit-message-input {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .repo-flow-commit-wrap {
   position: relative;
   display: grid;
@@ -544,6 +570,13 @@ h1 {
   outline-offset: 1px;
 }
 
+.repo-flow-branch.repo-flow-node-modified,
+.repo-flow-commit-wrap.repo-flow-node-modified .repo-flow-commit {
+  outline: 2px solid rgba(251, 191, 36, 0.82);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.14);
+}
+
 .repo-flow-handle {
   width: 8px;
   height: 8px;
@@ -558,6 +591,32 @@ h1 {
 
 .repo-flow-edge-selected {
   stroke-width: 4;
+}
+
+.repo-flow-edge-modified {
+  stroke-width: 4;
+}
+
+.repo-flow-edge-drag-preview {
+  stroke: #fbbf24;
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.repo-flow-branch.repo-flow-connection-target,
+.repo-flow-commit-wrap.repo-flow-connection-target .repo-flow-commit {
+  outline: 3px solid #fbbf24;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 7px rgba(251, 191, 36, 0.2);
+}
+
+.graph-shell-canvas .repo-flow-handle {
+  opacity: 1;
+  pointer-events: all;
+  border: 2px solid #ffffff;
+  background: #fbbf24;
 }
 
 .repo-flow-edge-dashed {
@@ -1506,6 +1565,11 @@ h1 {
 .app[data-theme="dark"] .repo-flow-node-selected .repo-flow-commit,
 .app[data-theme="dark"] .repo-flow-branch.repo-flow-node-selected {
   outline-color: #f8fafc;
+}
+
+.app[data-theme="dark"] .repo-flow-branch.repo-flow-node-modified,
+.app[data-theme="dark"] .repo-flow-commit-wrap.repo-flow-node-modified .repo-flow-commit {
+  outline-color: #fbbf24;
 }
 
 .app[data-theme="dark"] .utility-menu .utility-button.p-button {

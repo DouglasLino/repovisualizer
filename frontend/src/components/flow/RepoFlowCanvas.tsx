@@ -9,10 +9,12 @@ import {
   applyNodeChanges,
   Background,
   BackgroundVariant,
+  ConnectionMode,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
   useUpdateNodeInternals,
+  type Connection,
   type EdgeTypes,
   type NodeChange,
   type NodeTypes,
@@ -72,6 +74,7 @@ interface RepoFlowCanvasProps {
 }
 
 type NodePositionMap = Record<string, XYPosition>;
+type NodeEditState = { label?: string; message?: string; width?: number; height?: number };
 type FitBounds = { x: number; y: number; width: number; height: number };
 type HistoryRenderSets = {
   nodeIds: Set<string>;
@@ -98,7 +101,13 @@ function sameFlowNode(left: RepoFlowNode, right: RepoFlowNode): boolean {
     left.data.label === right.data.label &&
     left.data.branch === right.data.branch &&
     left.data.color === right.data.color &&
-    left.data.message === right.data.message
+    left.data.message === right.data.message &&
+    left.data.canvasMode === right.data.canvasMode &&
+    left.data.modified === right.data.modified &&
+    left.data.width === right.data.width &&
+    left.data.height === right.data.height &&
+    left.data.editing === right.data.editing &&
+    left.data.connectionTarget === right.data.connectionTarget
   );
 }
 
@@ -119,8 +128,13 @@ function sameFlowEdge(left: RepoFlowEdge, right: RepoFlowEdge): boolean {
     left.data?.connectionStyle === right.data?.connectionStyle &&
     left.data?.orientation === right.data?.orientation &&
     left.data?.curveOffset === right.data?.curveOffset &&
+    left.data?.sourcePoint?.x === right.data?.sourcePoint?.x &&
+    left.data?.sourcePoint?.y === right.data?.sourcePoint?.y &&
+    left.data?.targetPoint?.x === right.data?.targetPoint?.x &&
+    left.data?.targetPoint?.y === right.data?.targetPoint?.y &&
     left.data?.taxiLaneIndex === right.data?.taxiLaneIndex &&
     left.data?.editableAnchors === right.data?.editableAnchors &&
+    left.data?.modified === right.data?.modified &&
     left.data?.exiting === right.data?.exiting
   );
 }
@@ -173,6 +187,7 @@ function RepoFlowCanvasInner({
   const reactFlow = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
   const branchOverlayRef = useRef<HTMLDivElement | null>(null);
+  const nodeClickTimeoutRef = useRef<number | null>(null);
   const [orientation, setOrientation] = useState<FlowOrientation>("vertical");
   const [connectionStyle, setConnectionStyle] =
     useState<ConnectionStyle>("curved");
@@ -185,6 +200,11 @@ function RepoFlowCanvasInner({
   const [draggingNode, setDraggingNode] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [edgeEdits, setEdgeEdits] = useState<Record<string, EdgeEditState>>({});
+  const [nodeEdits, setNodeEdits] = useState<Record<string, NodeEditState>>({});
+  const [deletedEdgeIds, setDeletedEdgeIds] = useState<Set<string>>(() => new Set());
+  const [canvasEdges, setCanvasEdges] = useState<RepoFlowEdge[]>([]);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [connectionTargetNodeId, setConnectionTargetNodeId] = useState<string | null>(null);
   const [nodePositions, setNodePositions] = useState<NodePositionMap>({});
   const [flowNodes, setFlowNodes] = useState<RepoFlowNode[]>([]);
   const [historyRenderSets, setHistoryRenderSets] =
@@ -412,30 +432,65 @@ function RepoFlowCanvasInner({
 
   useEffect(() => {
     setFlowNodes((current) => reuseStableNodes(
-      baseElements.nodes.map((node) => ({
-        ...node,
-        position: nodePositions[node.id] ?? node.position,
-      })),
+      baseElements.nodes.map((node) => {
+        const edit = nodeEdits[node.id];
+
+        return {
+          ...node,
+          position: nodePositions[node.id] ?? node.position,
+          style: edit?.width || edit?.height
+            ? { width: edit.width, height: edit.height }
+            : undefined,
+          data: {
+            ...node.data,
+            label: edit?.label ?? node.data.label,
+            message: edit?.message ?? node.data.message,
+            width: edit?.width,
+            height: edit?.height,
+            canvasMode,
+            modified: Boolean(edit),
+            editing: editingNodeId === node.id,
+            connectionTarget: connectionTargetNodeId === node.id,
+            onLabelChange: (label: string) => {
+              setNodeEdits((current) => ({
+                ...current,
+                [node.id]: { ...current[node.id], label },
+              }));
+            },
+            onLabelEditEnd: () => setEditingNodeId(null),
+            onMessageChange: (message: string) => {
+              setNodeEdits((current) => ({
+                ...current,
+                [node.id]: { ...current[node.id], message },
+              }));
+            },
+          },
+        };
+      }),
       current,
     ));
-  }, [baseElements.nodes, nodePositions]);
+  }, [baseElements.nodes, canvasMode, connectionTargetNodeId, editingNodeId, nodeEdits, nodePositions]);
 
   const nodes = flowNodes;
 
   const edges = useMemo(
     () => {
-      const nextEdges = baseElements.edges.map<RepoFlowEdge>((edge) => {
+      const nextEdges = [...baseElements.edges, ...canvasEdges]
+        .filter((edge) => !deletedEdgeIds.has(edge.id))
+        .map<RepoFlowEdge>((edge) => {
         const edit = edgeEdits[edge.id];
         const edgeData = edge.data as NonNullable<RepoFlowEdge["data"]>;
 
         return {
           ...edge,
+          source: edit?.source ?? edge.source,
+          target: edit?.target ?? edge.target,
           sourceHandle: edit?.sourceSide
             ? `source-${edit.sourceSide}`
-            : edge.sourceHandle,
+            : edit?.sourceHandle ?? edge.sourceHandle,
           targetHandle: edit?.targetSide
             ? `target-${edit.targetSide}`
-            : edge.targetHandle,
+            : edit?.targetHandle ?? edge.targetHandle,
           data: {
             graphType: edgeData.graphType, 
             branch: edgeData.branch,
@@ -444,10 +499,16 @@ function RepoFlowCanvasInner({
             orientation: edgeData.orientation,
             taxiLaneIndex: edgeData.taxiLaneIndex,
             editableAnchors: canvasMode ? true : edgeData.editableAnchors,
+            modified: Boolean(edit) || edgeData.modified,
             exiting: edgeData.exiting,
             curveOffset: edit?.curveOffset ?? 0,
+            sourcePoint: edit?.sourcePoint,
+            targetPoint: edit?.targetPoint,
             onCurveChange: changeEdgeCurve,
             onAnchorChange: changeEdgeAnchor,
+            onEndpointChange: changeEdgeEndpoint,
+            onEndpointDrag: setConnectionTargetNodeId,
+            onEndpointDrop: dropEdgeEndpoint,
           },
         };
       });
@@ -455,7 +516,7 @@ function RepoFlowCanvasInner({
       edgesRef.current = stableEdges;
       return stableEdges;
     },
-    [baseElements.edges, edgeEdits,canvasMode],
+    [baseElements.edges, canvasEdges, canvasMode, deletedEdgeIds, edgeEdits],
   );
 
   const displayEdges = useMemo(() => {
@@ -665,6 +726,10 @@ function RepoFlowCanvasInner({
     shouldFitRef.current = true;
   }
 
+  function toggleCanvasMode() {
+    setCanvasMode((current) => !current);
+  }
+
   function changeHistoryStep(direction: -1 | 1) {
     setHistoryStep((current) =>
       Math.max(0, Math.min(historyEvents.length, current + direction)),
@@ -741,16 +806,182 @@ function RepoFlowCanvasInner({
     });
   }
 
+  function changeEdgeEndpoint(
+    edgeId: string,
+    role: "source" | "target",
+    nodeId: string,
+    side: EdgeAnchorSide,
+  ) {
+    const handleKey = role === "source" ? "sourceHandle" : "targetHandle";
+
+    setEdgeEdits((current) => ({
+      ...current,
+      [edgeId]: {
+        ...current[edgeId],
+        [role]: nodeId,
+        [handleKey]: `${role}-${side}`,
+      },
+    }));
+  }
+
+  function dropEdgeEndpoint(
+    edgeId: string,
+    role: "source" | "target",
+    point: XYPosition,
+    nodeId: string | null,
+    side?: EdgeAnchorSide,
+  ) {
+    const handleKey = role === "source" ? "sourceHandle" : "targetHandle";
+    const pointKey = role === "source" ? "sourcePoint" : "targetPoint";
+
+    setEdgeEdits((current) => ({
+      ...current,
+      [edgeId]: nodeId && side
+        ? {
+            ...current[edgeId],
+            [role]: nodeId,
+            [handleKey]: `${role}-${side}`,
+            [pointKey]: undefined,
+          }
+        : {
+            ...current[edgeId],
+            [pointKey]: { x: Math.round(point.x), y: Math.round(point.y) },
+          },
+    }));
+  }
+
   function clearSelectedEdge() {
     setSelectedEdgeId(null);
   }
 
   function selectNode(_: React.MouseEvent, node: RepoFlowNode) {
     clearSelectedEdge();
-    onNodeSelect?.(node.data.graphNode);
+    if (editingNodeId !== null || node.data.editing) {
+      return;
+    }
+    const edit = nodeEdits[node.id];
+    const selectedNode = {
+      ...node.data.graphNode,
+      label: edit?.label ?? node.data.graphNode.label,
+      message: edit?.message ?? node.data.graphNode.message,
+    };
+
+    const showDetails = () => onNodeSelect?.(selectedNode);
+
+    if (!canvasMode) {
+      showDetails();
+      return;
+    }
+
+    if (nodeClickTimeoutRef.current !== null) {
+      window.clearTimeout(nodeClickTimeoutRef.current);
+    }
+    nodeClickTimeoutRef.current = window.setTimeout(() => {
+      showDetails();
+      nodeClickTimeoutRef.current = null;
+    }, 300);
+  }
+
+  function editNodeLabel(_: React.MouseEvent, node: RepoFlowNode) {
+    if (!canvasMode) {
+      return;
+    }
+    if (nodeClickTimeoutRef.current !== null) {
+      window.clearTimeout(nodeClickTimeoutRef.current);
+      nodeClickTimeoutRef.current = null;
+    }
+    setEditingNodeId(node.id);
+  }
+
+  function reconnectCanvasEdge(oldEdge: RepoFlowEdge, connection: Connection) {
+    if (!canvasMode) {
+      return;
+    }
+
+    setEdgeEdits((current) => ({
+      ...current,
+      [oldEdge.id]: {
+        ...current[oldEdge.id],
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
+      },
+    }));
+  }
+
+  function connectCanvasNodes(connection: Connection) {
+    if (!canvasMode) {
+      return;
+    }
+
+    const sourceNode = nodes.find((node) => node.id === connection.source);
+    const id = `canvas-edge:${crypto.randomUUID()}`;
+    setCanvasEdges((current) => [
+      ...current,
+      {
+        id,
+        source: connection.source,
+        target: connection.target,
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
+        type: "repo-edge",
+        selectable: true,
+        data: {
+          graphType: "branch_assumed",
+          branch: sourceNode?.data.branch ?? "",
+          color: sourceNode?.data.color ?? "#2563eb",
+          connectionStyle,
+          orientation,
+          curveOffset: 0,
+          editableAnchors: true,
+          modified: true,
+          onCurveChange: changeEdgeCurve,
+          onAnchorChange: changeEdgeAnchor,
+        },
+      },
+    ]);
+  }
+
+  function deleteCanvasEdges(edgesToDelete: RepoFlowEdge[]) {
+    if (!canvasMode) {
+      return;
+    }
+
+    setDeletedEdgeIds((current) => {
+      const next = new Set(current);
+      edgesToDelete.forEach((edge) => next.add(edge.id));
+      return next;
+    });
+    setSelectedEdgeId(null);
   }
 
   function changeNodePositions(changes: NodeChange[]) {
+    if (canvasMode) {
+      const dimensionChanges = changes.filter(
+        (change) => change.type === "dimensions" && change.dimensions,
+      );
+
+      if (dimensionChanges.length > 0) {
+        setNodeEdits((current) => {
+          const next = { ...current };
+
+          dimensionChanges.forEach((change) => {
+            if (change.type !== "dimensions" || !change.dimensions) {
+              return;
+            }
+            next[change.id] = {
+              ...next[change.id],
+              width: Math.round(change.dimensions.width),
+              height: Math.round(change.dimensions.height),
+            };
+          });
+
+          return next;
+        });
+      }
+    }
+
     setFlowNodes((current) => {
       let next = applyNodeChanges(changes, current) as RepoFlowNode[];
 
@@ -858,18 +1089,21 @@ function RepoFlowCanvasInner({
     );
   }
 
+  const focusedMode = historyMode || canvasMode;
+  const focusedModeLabel = canvasMode ? "Salir del modo Canvas" : "Salir del historial Git";
+
   return (
     <>
-      {historyMode ? (
+      {focusedMode ? (
         <button
           type="button"
           className="history-backdrop"
-          aria-label="Salir del historial Git"
-          onClick={exitHistoryMode}
+          aria-label={focusedModeLabel}
+          onClick={canvasMode ? toggleCanvasMode : exitHistoryMode}
         />
       ) : null}
       <section
-        className={`graph-shell${historyMode ? " graph-shell-history" : ""}${draggingNode ? " graph-shell-dragging" : ""}`}
+        className={`graph-shell${focusedMode ? " graph-shell-focus" : ""}${historyMode ? " graph-shell-history" : ""}${canvasMode ? " graph-shell-canvas" : ""}${draggingNode ? " graph-shell-dragging" : ""}`}
         style={
           {
             "--branch-overlay-width": `${branchOverlaySize.width}px`,
@@ -889,16 +1123,6 @@ function RepoFlowCanvasInner({
             >
               {refreshing ? "Actualizando..." : "Actualizar"}
             </Button>
-                    <Button
-          type="button"
-          text={!canvasMode}
-          className="branch-trigger"
-          icon="pi pi-objects-column"
-          onClick={() => setCanvasMode((prev) => !prev)}
-        >
-          {canvasMode ? "Modo Canvas: ON" : "Modo Canvas"}
-        </Button>
-            
 
             <BranchSelector
               branches={allBranches}
@@ -927,7 +1151,9 @@ function RepoFlowCanvasInner({
             historyMode={historyMode}
             connectionStyle={connectionStyle}
             darkMode={darkMode}
+            canvasMode={canvasMode}
             onToggleDarkMode={onToggleDarkMode}
+            onToggleCanvasMode={toggleCanvasMode}
             onToggleLayout={changeOrientation}
             onToggleCommits={() =>
               setExpandedCommitBranches((current) =>
@@ -951,11 +1177,17 @@ function RepoFlowCanvasInner({
             nodesDraggable
             selectionOnDrag={false}
             panOnDrag
+            connectionMode={ConnectionMode.Loose}
             multiSelectionKeyCode="Shift"
+            edgesReconnectable={false}
+            deleteKeyCode={canvasMode ? ["Backspace", "Delete"] : null}
             onlyRenderVisibleElements
             onNodesChange={changeNodePositions}
             onNodeDragStart={startNodeDrag}
             onNodeDragStop={persistCurrentNodePositions}
+            onNodeDoubleClick={editNodeLabel}
+            onConnect={connectCanvasNodes}
+            onEdgesDelete={deleteCanvasEdges}
             onEdgeClick={(event, edge) => {
               event.stopPropagation();
               setSelectedEdgeId(edge.id);

@@ -7,6 +7,7 @@ import {
   useReactFlow,
   type EdgeProps
 } from "@xyflow/react";
+import { useRef, useState } from "react";
 import { branchNodeHeight, branchNodeWidth } from "../layout/flowLayout";
 import type { EdgeAnchorSide, RepoFlowEdge } from "../types";
 
@@ -203,20 +204,40 @@ function closestSide(pointer: { x: number; y: number }, nodePosition: { x: numbe
   return dy >= 0 ? "bottom" : "top";
 }
 
+function dragPreviewPath(
+  role: "source" | "target" | null,
+  sourceX: number,
+  sourceY: number,
+  targetX: number,
+  targetY: number,
+  pointer: Point,
+) {
+  return role === "source"
+    ? `M ${pointer.x} ${pointer.y} L ${targetX} ${targetY}`
+    : `M ${sourceX} ${sourceY} L ${pointer.x} ${pointer.y}`;
+}
+
 export function RepoEdge({
   id,
   source,
   target,
-  sourceX,
-  sourceY,
+  sourceX: nodeSourceX,
+  sourceY: nodeSourceY,
   sourcePosition,
-  targetX,
-  targetY,
+  targetX: nodeTargetX,
+  targetY: nodeTargetY,
   targetPosition,
   selected,
   data
 }: EdgeProps<RepoFlowEdge>) {
   const reactFlow = useReactFlow();
+  const [dragPointer, setDragPointer] = useState<Point | null>(null);
+  const [dragRole, setDragRole] = useState<"source" | "target" | null>(null);
+  const hoverNodeIdRef = useRef<string | null>(null);
+  const sourceX = data?.sourcePoint?.x ?? nodeSourceX;
+  const sourceY = data?.sourcePoint?.y ?? nodeSourceY;
+  const targetX = data?.targetPoint?.x ?? nodeTargetX;
+  const targetY = data?.targetPoint?.y ?? nodeTargetY;
   const style = data?.connectionStyle ?? "curved";
   const isCommitEdge = data?.graphType === "branch_commit" || data?.graphType === "parent" || data?.graphType === "merge";
   const effectiveStyle = isCommitEdge ? "straight" : style;
@@ -277,6 +298,7 @@ export function RepoEdge({
   const className = [
     "repo-flow-edge",
     selected ? "repo-flow-edge-selected" : "",
+    data?.modified ? "repo-flow-edge-modified" : "",
     data?.graphType === "branch_possible" ? "repo-flow-edge-dashed" : "",
     data?.exiting ? "repo-flow-edge-exiting" : ""
   ].filter(Boolean).join(" ");
@@ -287,6 +309,30 @@ export function RepoEdge({
       ? vectorAngle(taxiPreviousPoint, { x: targetX, y: targetY })
       : arrowAngle(targetPosition);
   const canEditCurve = !isCommitEdge && effectiveStyle !== "straight";
+  const renderedPath = dragPointer
+    ? dragPreviewPath(dragRole, sourceX, sourceY, targetX, targetY, dragPointer)
+    : edgePath;
+  const renderedArrowTarget = dragPointer && dragRole === "target"
+    ? dragPointer
+    : { x: targetX, y: targetY };
+  const renderedArrowRotation = dragPointer
+    ? vectorAngle(
+        dragRole === "source" ? dragPointer : { x: sourceX, y: sourceY },
+        renderedArrowTarget,
+      )
+    : arrowRotation;
+  const renderedSourceControl = dragPointer && dragRole === "source"
+    ? dragPointer
+    : { x: sourceX, y: sourceY };
+  const renderedTargetControl = dragPointer && dragRole === "target"
+    ? dragPointer
+    : { x: targetX, y: targetY };
+  const renderedCurveControl = dragPointer
+    ? {
+        x: (renderedSourceControl.x + renderedTargetControl.x) / 2,
+        y: (renderedSourceControl.y + renderedTargetControl.y) / 2,
+      }
+    : control;
 
   function startCurveDrag(event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
@@ -321,18 +367,42 @@ export function RepoEdge({
   function startAnchorDrag(role: "source" | "target", nodeId: string, event: React.PointerEvent<HTMLButtonElement>) {
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragRole(role);
+    setDragPointer(role === "source" ? { x: sourceX, y: sourceY } : { x: targetX, y: targetY });
+    hoverNodeIdRef.current = nodeId;
 
     function handleMove(moveEvent: PointerEvent) {
-      const node = reactFlow.getNode(nodeId);
-      if (!node) {
-        return;
+      const pointer = reactFlow.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
+      setDragPointer(pointer);
+      const targetNode = nodeAtPointer(pointer);
+      const targetNodeId = targetNode?.id ?? null;
+      if (targetNodeId !== hoverNodeIdRef.current) {
+        hoverNodeIdRef.current = targetNodeId;
+        data?.onEndpointDrag?.(targetNodeId);
       }
 
-      const pointer = reactFlow.screenToFlowPosition({ x: moveEvent.clientX, y: moveEvent.clientY });
-      data?.onAnchorChange?.(id, role, closestSide(pointer, node.position));
     }
 
-    function handleUp() {
+    function handleUp(upEvent: PointerEvent) {
+      const pointer = reactFlow.screenToFlowPosition({ x: upEvent.clientX, y: upEvent.clientY });
+      const targetNode = nodeAtPointer(pointer);
+
+      if (targetNode) {
+        data?.onEndpointDrop?.(
+          id,
+          role,
+          pointer,
+          targetNode.id,
+          closestSide(pointer, targetNode.position),
+        );
+      } else {
+        data?.onEndpointDrop?.(id, role, pointer, null);
+      }
+      setDragPointer(null);
+      setDragRole(null);
+      hoverNodeIdRef.current = null;
+      data?.onEndpointDrag?.(null);
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
     }
@@ -341,11 +411,33 @@ export function RepoEdge({
     window.addEventListener("pointerup", handleUp);
   }
 
+  function nodeAtPointer(pointer: Point) {
+    return reactFlow.getNodes().find((node) => {
+      const width = node.measured?.width ?? node.width ?? branchNodeWidth;
+      const height = node.measured?.height ?? node.height ?? branchNodeHeight;
+
+      return (
+        pointer.x >= node.position.x
+        && pointer.x <= node.position.x + width
+        && pointer.y >= node.position.y
+        && pointer.y <= node.position.y + height
+      );
+    });
+  }
+
   return (
     <>
+      {data?.modified ? (
+        <BaseEdge
+          id={`${id}-modified-outline`}
+          path={renderedPath}
+          interactionWidth={0}
+          style={{ stroke: "rgba(251, 191, 36, 0.72)", strokeWidth: 7, strokeLinecap: "round" }}
+        />
+      ) : null}
       <BaseEdge
         id={id}
-        path={edgePath}
+        path={renderedPath}
         interactionWidth={24}
         className={className}
         style={{ stroke, strokeLinecap: "round", strokeLinejoin: "round" }}
@@ -353,10 +445,10 @@ export function RepoEdge({
       <polygon
         className="repo-flow-edge-arrow"
         points="0,0 -11,-5.5 -8.5,0 -11,5.5"
-        transform={`translate(${targetX}, ${targetY}) rotate(${arrowRotation})`}
+        transform={`translate(${renderedArrowTarget.x}, ${renderedArrowTarget.y}) rotate(${renderedArrowRotation})`}
         fill={stroke}
-        stroke={stroke}
-        strokeWidth={1}
+        stroke={data?.modified ? "#fbbf24" : stroke}
+        strokeWidth={data?.modified ? 2 : 1}
       />
       {selected ? (
         <EdgeLabelRenderer>
@@ -364,7 +456,7 @@ export function RepoEdge({
             <button
               type="button"
               className="repo-flow-edge-edit repo-flow-edge-curve-edit"
-              style={{ transform: `translate(-50%, -50%) translate(${control.x}px, ${control.y}px)` }}
+              style={{ transform: `translate(-50%, -50%) translate(${renderedCurveControl.x}px, ${renderedCurveControl.y}px)` }}
               aria-label="Mover curva de flecha"
               onPointerDown={startCurveDrag}
             />
@@ -374,14 +466,14 @@ export function RepoEdge({
               <button
                 type="button"
                 className="repo-flow-edge-edit repo-flow-edge-anchor-edit"
-                style={{ transform: `translate(-50%, -50%) translate(${sourceX}px, ${sourceY}px)` }}
+                style={{ transform: `translate(-50%, -50%) translate(${renderedSourceControl.x}px, ${renderedSourceControl.y}px)` }}
                 aria-label="Mover anclaje de origen"
                 onPointerDown={(event) => startAnchorDrag("source", source, event)}
               />
               <button
                 type="button"
                 className="repo-flow-edge-edit repo-flow-edge-anchor-edit"
-                style={{ transform: `translate(-50%, -50%) translate(${targetX}px, ${targetY}px)` }}
+                style={{ transform: `translate(-50%, -50%) translate(${renderedTargetControl.x}px, ${renderedTargetControl.y}px)` }}
                 aria-label="Mover anclaje de destino"
                 onPointerDown={(event) => startAnchorDrag("target", target, event)}
               />

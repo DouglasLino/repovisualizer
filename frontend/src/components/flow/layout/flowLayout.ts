@@ -316,7 +316,7 @@ export function buildFlowElements({
           label: node.type === "commit" ? shortCommitLabel(node.label) : node.label,
           branch,
           color: colorForBranch(branch, visibleBranches, graph.provider),
-          message: node.type === "commit" ? commitMessage(node.message) : null
+          message: node.type === "commit" ? node.message ?? "Sin mensaje" : null
         },
         draggable: true
       };

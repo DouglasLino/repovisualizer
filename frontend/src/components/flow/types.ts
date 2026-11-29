@@ -6,9 +6,15 @@ export type ConnectionStyle = "curved" | "straight" | "taxi";
 export type EdgeAnchorSide = "top" | "right" | "bottom" | "left";
 
 export interface EdgeEditState {
+  source?: string;
+  target?: string;
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
   sourceSide?: EdgeAnchorSide;
   targetSide?: EdgeAnchorSide;
   curveOffset?: number;
+  sourcePoint?: { x: number; y: number };
+  targetPoint?: { x: number; y: number };
 }
 
 export interface RepoNodeData extends Record<string, unknown> {
@@ -17,6 +23,15 @@ export interface RepoNodeData extends Record<string, unknown> {
   branch: string;
   color: string;
   message?: string | null;
+  canvasMode?: boolean;
+  modified?: boolean;
+  width?: number;
+  height?: number;
+  editing?: boolean;
+  onLabelChange?: (label: string) => void;
+  onMessageChange?: (message: string) => void;
+  onLabelEditEnd?: () => void;
+  connectionTarget?: boolean;
 }
 
 export interface RepoEdgeData extends Record<string, unknown> {
@@ -28,9 +43,26 @@ export interface RepoEdgeData extends Record<string, unknown> {
   curveOffset: number;
   taxiLaneIndex?: number;
   editableAnchors: boolean;
+  modified?: boolean;
   exiting?: boolean;
   onCurveChange?: (edgeId: string, curveOffset: number) => void;
   onAnchorChange?: (edgeId: string, role: "source" | "target", side: EdgeAnchorSide) => void;
+  onEndpointChange?: (
+    edgeId: string,
+    role: "source" | "target",
+    nodeId: string,
+    side: EdgeAnchorSide,
+  ) => void;
+  onEndpointDrag?: (nodeId: string | null) => void;
+  onEndpointDrop?: (
+    edgeId: string,
+    role: "source" | "target",
+    point: { x: number; y: number },
+    nodeId: string | null,
+    side?: EdgeAnchorSide,
+  ) => void;
+  sourcePoint?: { x: number; y: number };
+  targetPoint?: { x: number; y: number };
 }
 
 export type RepoFlowNode = Node<RepoNodeData, "branch" | "commit">;
