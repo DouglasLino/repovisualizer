@@ -2,7 +2,7 @@ services:
   frontend:
     build:
       context: ./frontend
-    container_name: repomap-frontend
+    container_name: repovisualizer-frontend
     ports:
       - "8080:8080"
     volumes:

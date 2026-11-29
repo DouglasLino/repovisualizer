@@ -235,7 +235,7 @@ export function App() {
       <header className="topbar">
         <div>
           <span className="eyebrow">{provider === "gitlab" ? "GitLab" : "GitHub"} Graph Visualizer</span>
-          <h1>repoMap</h1>
+          <h1>repovisualizer</h1>
         </div>
         <RepositoryForm
           provider={provider}

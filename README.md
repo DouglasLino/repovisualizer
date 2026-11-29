@@ -1,4 +1,4 @@
-# repoMap
+# repovisualizer
 
 Aplicacion web MVP para visualizar repositorios de GitHub como grafos interactivos de ramas, commits y relaciones de flujo. El objetivo es ofrecer una lectura visual tipo Git Flow/DevOps, sin base de datos ni servidor backend: la aplicacion consulta la API REST de GitHub y procesa el grafo directamente en el navegador.
 
@@ -54,12 +54,12 @@ La aplicacion no utiliza base de datos ni Neo4j. Los servicios TypeScript obtien
 
 Una vez habilitado GitHub Pages desde GitHub Actions, la aplicacion se publica en:
 
-[https://douglaslino.github.io/repomap/](https://douglaslino.github.io/repomap/)
+[https://douglaslino.github.io/repovisualizer/](https://douglaslino.github.io/repovisualizer/)
 
 ## Estructura Del Proyecto
 
 ```text
-repoMap/
+repovisualizer/
   .github/
     workflows/
       deploy-pages.yml        # Build y publicacion automatica en Pages
