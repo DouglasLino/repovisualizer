@@ -22,10 +22,40 @@ function branchLabelLines(label: string): string[] {
   ].filter(Boolean);
 }
 
+function ConnectionHandle({
+  id,
+  position,
+  visible,
+}: {
+  id: string;
+  position: Position;
+  visible: boolean;
+}) {
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <Handle
+      type="source"
+      position={position}
+      id={id}
+      className={`repo-flow-handle repo-flow-connection-handle connection-handle-${position}${visible ? " is-visible" : ""}${hovered ? " is-hovered" : ""}`}
+      aria-label="Arrastrar para crear una conexión"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <span className="repo-flow-connection-icon" aria-hidden="true">
+        <span className="repo-flow-connection-arrow" />
+      </span>
+    </Handle>
+  );
+}
+
 export function BranchNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const labelLines = branchLabelLines(data.label);
   const inputRef = useRef<HTMLInputElement>(null);
   const [draftLabel, setDraftLabel] = useState(data.label);
+  const [hovered, setHovered] = useState(false);
+  const showConnectionControls = Boolean(hovered && data.canvasMode && !data.editing);
 
   useEffect(() => {
     if (data.editing) {
@@ -39,6 +69,8 @@ export function BranchNode({ data, selected }: NodeProps<RepoFlowNode>) {
     <div
       className={`repo-flow-node repo-flow-branch${selected ? " repo-flow-node-selected" : ""}${data.modified ? " repo-flow-node-modified" : ""}${data.connectionTarget ? " repo-flow-connection-target" : ""}`}
       style={{ backgroundColor: data.color, width: data.width, height: data.height }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
     >
       <NodeResizer
         isVisible={Boolean(data.canvasMode && selected)}
@@ -46,10 +78,10 @@ export function BranchNode({ data, selected }: NodeProps<RepoFlowNode>) {
         minHeight={42}
         color="#fbbf24"
       />
-      <Handle type="source" position={Position.Top} id="source-top" className="repo-flow-handle" />
-      <Handle type="source" position={Position.Right} id="source-right" className="repo-flow-handle" />
-      <Handle type="source" position={Position.Bottom} id="source-bottom" className="repo-flow-handle" />
-      <Handle type="source" position={Position.Left} id="source-left" className="repo-flow-handle" />
+      <ConnectionHandle id="source-top" position={Position.Top} visible={showConnectionControls} />
+      <ConnectionHandle id="source-right" position={Position.Right} visible={showConnectionControls} />
+      <ConnectionHandle id="source-bottom" position={Position.Bottom} visible={showConnectionControls} />
+      <ConnectionHandle id="source-left" position={Position.Left} visible={showConnectionControls} />
       <Handle type="target" position={Position.Top} id="target-top" className="repo-flow-handle" />
       <Handle type="target" position={Position.Right} id="target-right" className="repo-flow-handle" />
       <Handle type="target" position={Position.Bottom} id="target-bottom" className="repo-flow-handle" />

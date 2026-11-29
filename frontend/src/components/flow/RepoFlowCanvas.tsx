@@ -14,7 +14,9 @@ import {
   ReactFlowProvider,
   useReactFlow,
   useUpdateNodeInternals,
+  getBezierPath,
   type Connection,
+  type ConnectionLineComponentProps,
   type EdgeTypes,
   type NodeChange,
   type NodeTypes,
@@ -46,6 +48,7 @@ import type {
   FlowOrientation,
   RepoFlowEdge,
   RepoFlowNode,
+  RepoNodeData,
 } from "./types";
 import { Button } from "primereact/button";
 import { BranchSettingsPanel } from "./BranchSettingsPanel";
@@ -99,6 +102,47 @@ function nodeHasChanges(node: RepoFlowNode, edit: NodeEditState | undefined): bo
     || (edit.message !== undefined && edit.message !== node.data.message)
     || (edit.width !== undefined && edit.width !== defaultWidth)
     || (edit.height !== undefined && edit.height !== defaultHeight)
+  );
+}
+
+function TemporaryConnectionLine({
+  fromX,
+  fromY,
+  toX,
+  toY,
+  fromPosition,
+  toPosition,
+  fromNode,
+}: ConnectionLineComponentProps<RepoFlowNode>) {
+  const [path] = getBezierPath({
+    sourceX: fromX,
+    sourceY: fromY,
+    sourcePosition: fromPosition,
+    targetX: toX,
+    targetY: toY,
+    targetPosition: toPosition,
+  });
+  const color = (fromNode.data as RepoNodeData).color ?? "#2563eb";
+  const angle = Math.atan2(toY - fromY, toX - fromX) * 180 / Math.PI;
+
+  return (
+    <g className="repo-flow-connection-preview">
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        strokeWidth={2.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="0,0 -11,-5.5 -8.5,0 -11,5.5"
+        transform={`translate(${toX}, ${toY}) rotate(${angle})`}
+        fill={color}
+        stroke={color}
+        strokeWidth={1}
+      />
+    </g>
   );
 }
 
@@ -753,7 +797,7 @@ function RepoFlowCanvasInner({
     const currentZoom = reactFlow.getZoom();
     const nextZoom = Math.max(
       0.2,
-      Math.min(2.2, currentZoom + direction * 0.1),
+      Math.min(4, currentZoom + direction * 0.1),
     );
     reactFlow.zoomTo(nextZoom, { duration: 220 });
   }
@@ -1224,11 +1268,12 @@ function RepoFlowCanvasInner({
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             minZoom={0.2}
-            maxZoom={2.2}
+            maxZoom={4}
             nodesDraggable
             selectionOnDrag={false}
             panOnDrag
             connectionMode={ConnectionMode.Loose}
+            connectionLineComponent={TemporaryConnectionLine}
             multiSelectionKeyCode="Shift"
             edgesReconnectable={false}
             deleteKeyCode={canvasMode ? ["Backspace", "Delete"] : null}
@@ -1265,7 +1310,7 @@ function RepoFlowCanvasInner({
           <GraphLegend />
           <ZoomControls
             zoomPercent={Math.round(zoomLevel * 100)}
-            canZoomIn={zoomLevel < 2.2}
+            canZoomIn={zoomLevel < 4}
             canZoomOut={zoomLevel > 0.2}
             onZoomIn={() => changeZoom(1)}
             onZoomOut={() => changeZoom(-1)}

@@ -158,7 +158,7 @@ h1 {
 .repo-url-icon {
   flex: 0 0 auto;
   color: #334155;
-  font-size: 18px;
+  font-size: 12px;
 }
 
 .provider-token-field,
@@ -626,10 +626,95 @@ h1 {
 }
 
 .graph-shell-canvas .repo-flow-handle {
+  opacity: 0;
+  pointer-events: all;
+}
+
+.graph-shell-canvas .repo-flow-connection-handle.is-visible {
+  display: grid;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
   opacity: 1;
   pointer-events: all;
-  border: 2px solid #ffffff;
-  background: #fbbf24;
+  color: #ffffff;
+  border: 1px solid #ffffff;
+  border-radius: 999px;
+  background: #f97316;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
+  cursor: crosshair;
+}
+
+.repo-flow-connection-icon {
+  position: absolute;
+  display: grid;
+  width: 20px;
+  height: 12px;
+  place-items: center;
+  pointer-events: all;
+}
+
+.repo-flow-connection-arrow {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 4px;
+  background: #0ea5e9;
+  opacity: 0.18;
+  transition: opacity 120ms ease;
+}
+
+.repo-flow-connection-arrow::after {
+  position: absolute;
+  top: -5px;
+  right: -1px;
+  width: 0;
+  height: 0;
+  content: "";
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 9px solid #0ea5e9;
+}
+
+.repo-flow-connection-handle.is-hovered .repo-flow-connection-arrow,
+.repo-flow-connection-handle.connectingfrom .repo-flow-connection-arrow {
+  opacity: 1;
+}
+
+.connection-handle-top .repo-flow-connection-icon {
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.connection-handle-top .repo-flow-connection-arrow {
+  transform: rotate(-90deg);
+}
+
+.connection-handle-right .repo-flow-connection-icon {
+  top: 50%;
+  left: calc(100% + 9px);
+  transform: translateY(-50%);
+}
+
+.connection-handle-bottom .repo-flow-connection-arrow {
+  transform: rotate(90deg);
+}
+
+.connection-handle-bottom .repo-flow-connection-icon {
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.connection-handle-left .repo-flow-connection-arrow {
+  transform: rotate(180deg);
+}
+
+.connection-handle-left .repo-flow-connection-icon {
+  top: 50%;
+  right: calc(100% + 9px);
+  transform: translateY(-50%);
 }
 
 .repo-flow-edge-dashed {
