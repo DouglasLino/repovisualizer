@@ -572,9 +572,22 @@ h1 {
 
 .repo-flow-branch.repo-flow-node-modified,
 .repo-flow-commit-wrap.repo-flow-node-modified .repo-flow-commit {
-  outline: 2px solid rgba(251, 191, 36, 0.82);
+  outline: 2px solid rgba(234, 179, 8, 0.9);
   outline-offset: 3px;
-  box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.14);
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.18);
+}
+
+.graph-shell-canvas .repo-flow-branch,
+.graph-shell-canvas .repo-flow-commit-wrap .repo-flow-commit {
+  outline: 2px solid rgba(249, 115, 22, 0.72);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.12);
+}
+
+.graph-shell-canvas .repo-flow-branch.repo-flow-node-modified,
+.graph-shell-canvas .repo-flow-commit-wrap.repo-flow-node-modified .repo-flow-commit {
+  outline-color: rgba(234, 179, 8, 0.9);
+  box-shadow: 0 0 0 4px rgba(234, 179, 8, 0.18);
 }
 
 .repo-flow-handle {
@@ -1569,7 +1582,7 @@ h1 {
 
 .app[data-theme="dark"] .repo-flow-branch.repo-flow-node-modified,
 .app[data-theme="dark"] .repo-flow-commit-wrap.repo-flow-node-modified .repo-flow-commit {
-  outline-color: #fbbf24;
+  outline-color: #eab308;
 }
 
 .app[data-theme="dark"] .utility-menu .utility-button.p-button {

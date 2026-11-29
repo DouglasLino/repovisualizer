@@ -86,6 +86,22 @@ type HistoryRenderSets = {
 const commitNodeWidth = 136;
 const commitNodeHeight = 70;
 
+function nodeHasChanges(node: RepoFlowNode, edit: NodeEditState | undefined): boolean {
+  if (!edit) {
+    return false;
+  }
+
+  const defaultWidth = node.type === "branch" ? branchNodeWidth : commitNodeWidth;
+  const defaultHeight = node.type === "branch" ? branchNodeHeight : commitNodeHeight;
+
+  return (
+    (edit.label !== undefined && edit.label !== node.data.label)
+    || (edit.message !== undefined && edit.message !== node.data.message)
+    || (edit.width !== undefined && edit.width !== defaultWidth)
+    || (edit.height !== undefined && edit.height !== defaultHeight)
+  );
+}
+
 function samePosition(left: XYPosition, right: XYPosition): boolean {
   return left.x === right.x && left.y === right.y;
 }
@@ -134,6 +150,7 @@ function sameFlowEdge(left: RepoFlowEdge, right: RepoFlowEdge): boolean {
     left.data?.targetPoint?.y === right.data?.targetPoint?.y &&
     left.data?.taxiLaneIndex === right.data?.taxiLaneIndex &&
     left.data?.editableAnchors === right.data?.editableAnchors &&
+    left.data?.canvasMode === right.data?.canvasMode &&
     left.data?.modified === right.data?.modified &&
     left.data?.exiting === right.data?.exiting
   );
@@ -273,6 +290,24 @@ function RepoFlowCanvasInner({
   );
   const initializedRepositoryRef = useRef<string | null>(null);
   const graphShapeRef = useRef<string>("");
+
+  // Las ediciones de Canvas pertenecen únicamente al grafo cargado actualmente.
+  // Al volver a graficar o cambiar de proveedor recibimos una nueva respuesta y
+  // restauramos su estado original, sin reutilizar cambios locales por coincidencia de nombres.
+  useEffect(() => {
+    if (!graph) {
+      return;
+    }
+
+    setNodeEdits({});
+    setEdgeEdits({});
+    setCanvasEdges([]);
+    setDeletedEdgeIds(new Set());
+    setNodePositions({});
+    setSelectedEdgeId(null);
+    setEditingNodeId(null);
+    setConnectionTargetNodeId(null);
+  }, [graph]);
 
   useEffect(() => {
     if (!graph) {
@@ -448,7 +483,7 @@ function RepoFlowCanvasInner({
             width: edit?.width,
             height: edit?.height,
             canvasMode,
-            modified: Boolean(edit),
+            modified: nodeHasChanges(node, edit),
             editing: editingNodeId === node.id,
             connectionTarget: connectionTargetNodeId === node.id,
             onLabelChange: (label: string) => {
@@ -480,17 +515,32 @@ function RepoFlowCanvasInner({
         .map<RepoFlowEdge>((edge) => {
         const edit = edgeEdits[edge.id];
         const edgeData = edge.data as NonNullable<RepoFlowEdge["data"]>;
+        const source = edit?.source ?? edge.source;
+        const target = edit?.target ?? edge.target;
+        const sourceHandle = edit?.sourceSide
+          ? `source-${edit.sourceSide}`
+          : edit?.sourceHandle ?? edge.sourceHandle;
+        const targetHandle = edit?.targetSide
+          ? `target-${edit.targetSide}`
+          : edit?.targetHandle ?? edge.targetHandle;
+        const modified = Boolean(
+          (edit?.curveOffset ?? 0) !== 0
+          || edit?.sourcePoint
+          || edit?.targetPoint
+          || source !== edge.source
+          || target !== edge.target
+          || sourceHandle !== edge.sourceHandle
+          || targetHandle !== edge.targetHandle
+          || edgeData.modified,
+        );
 
         return {
           ...edge,
-          source: edit?.source ?? edge.source,
-          target: edit?.target ?? edge.target,
-          sourceHandle: edit?.sourceSide
-            ? `source-${edit.sourceSide}`
-            : edit?.sourceHandle ?? edge.sourceHandle,
-          targetHandle: edit?.targetSide
-            ? `target-${edit.targetSide}`
-            : edit?.targetHandle ?? edge.targetHandle,
+          zIndex: 10_000,
+          source,
+          target,
+          sourceHandle,
+          targetHandle,
           data: {
             graphType: edgeData.graphType, 
             branch: edgeData.branch,
@@ -499,7 +549,8 @@ function RepoFlowCanvasInner({
             orientation: edgeData.orientation,
             taxiLaneIndex: edgeData.taxiLaneIndex,
             editableAnchors: canvasMode ? true : edgeData.editableAnchors,
-            modified: Boolean(edit) || edgeData.modified,
+            canvasMode,
+            modified,
             exiting: edgeData.exiting,
             curveOffset: edit?.curveOffset ?? 0,
             sourcePoint: edit?.sourcePoint,

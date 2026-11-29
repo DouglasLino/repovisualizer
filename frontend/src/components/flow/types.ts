@@ -43,6 +43,7 @@ export interface RepoEdgeData extends Record<string, unknown> {
   curveOffset: number;
   taxiLaneIndex?: number;
   editableAnchors: boolean;
+  canvasMode?: boolean;
   modified?: boolean;
   exiting?: boolean;
   onCurveChange?: (edgeId: string, curveOffset: number) => void;
